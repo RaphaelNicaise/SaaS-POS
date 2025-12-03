@@ -1,0 +1,104 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// Esta tabla representa a cada uno de los Negocios
+model Cliente {
+  id        String    @id @default(cuid())
+  nombre    String    // Nombre del Kiosco (ej. 'El Rey de la Gaseosa')
+  email     String    @unique // Email de contacto del dueño
+  status    Status    @default(ACTIVE) // Controla el estado de pago del SaaS
+  createdAt DateTime  @default(now())
+
+  // Relaciones: Un cliente tiene muchos productos y muchas ventas
+  productos Producto[]
+  ventas    Venta[]
+}
+
+// Enum para controlar el estado de servicio
+enum Status {
+  ACTIVE      // Pago al día, uso normal
+  FROZEN      // Solo lectura (Modo Congelado)
+  SUSPENDED   // Sin acceso
+}
+
+// La tabla de inventario del Kiosco.
+model Producto {
+  id              String    @id @default(cuid())
+  // Clave Multi-Tenant: asegura que cada producto pertenece a UN cliente
+  clienteId       String
+  codigo          String?   @unique(map: "Producto_codigo_unique") // Código de barra
+  nombre          String
+  precioVenta     Float     // Precio al público (ej. 500.50)
+  stock           Int       // Cantidad en inventario
+
+  createdAt       DateTime  @default(now())
+
+  // Relaciones
+  cliente         Cliente   @relation(fields: [clienteId], references: [id])
+  itemsVendidos   VentaItem[] // Relación con la tabla de detalle de ventas
+
+  // Indexación para búsquedas rápidas por cliente/código
+  @@index([clienteId, codigo])
+  // Restricción única para que no haya dos productos con el mismo código DENTRO DEL MISMO CLIENTE
+  @@unique([clienteId, codigo], name: "ProductoPorCliente")
+}
+
+// El encabezado de la transacción.
+model Venta {
+  id              String    @id @default(cuid())
+  // Clave Multi-Tenant
+  clienteId       String
+  fecha           DateTime  @default(now())
+  total           Float
+  metodoPago      MetodoPago // Efectivo, Tarjeta, QR
+  
+  // Integración Mercado Pago (Opcional, pero útil)
+  mpTransactionId String?   // ID de transacción de Mercado Pago (Webhook)
+  mpStatus        String?   // Estado de la transacción (approved, pending, etc.)
+
+  // Relaciones
+  cliente         Cliente   @relation(fields: [clienteId], references: [id])
+  items           VentaItem[] // Relación al detalle de los productos vendidos
+
+  // Indexación para búsquedas rápidas por cliente
+  @@index([clienteId])
+}
+
+// Enum para el método de pago (para reportes internos)
+enum MetodoPago {
+  EFECTIVO
+  DEBITO
+  CREDITO
+  MP_QR
+  OTRO
+}
+
+// La tabla intermedia que guarda qué productos y a qué precio se vendieron.
+model VentaItem {
+  id          String    @id @default(cuid())
+  ventaId     String
+  productoId  String
+  cantidad    Int
+  precioUnitario Float // El precio al que se vendió, no el actual del producto
+
+  // Relaciones
+  venta       Venta     @relation(fields: [ventaId], references: [id])
+  producto    Producto  @relation(fields: [productoId], references: [id])
+  
+  // Indexación para búsquedas rápidas por venta
+  @@index([ventaId])
+}
